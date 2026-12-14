@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'data/activity_database.dart';
+import 'data/activity_repository.dart';
 import 'data/profile_repository.dart';
 import 'screens/activity_list_page.dart';
 import 'screens/auth_page.dart';
@@ -17,11 +19,13 @@ Future<void> main() async {
   }
 
   await Supabase.initialize(url: url, publishableKey: key);
-  runApp(const _AuthSessionApp());
+  final db = await openActivityDatabase();
+  runApp(_AuthSessionApp(ActivityRepository(db, Supabase.instance.client)));
 }
 
 class _AuthSessionApp extends StatefulWidget {
-  const _AuthSessionApp();
+  const _AuthSessionApp(this.activities);
+  final ActivityRepository activities;
 
   @override
   State<_AuthSessionApp> createState() => _AuthSessionAppState();
@@ -44,6 +48,7 @@ class _AuthSessionAppState extends State<_AuthSessionApp> {
           home: userId == null
               ? AuthPage(auth: _auth)
               : ActivityListPage(
+                  activityRepository: widget.activities,
                   onSignOut: _auth.signOut,
                   profileRepository: _profiles,
                 ),

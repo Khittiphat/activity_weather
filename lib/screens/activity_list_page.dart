@@ -1,13 +1,20 @@
 import 'package:flutter/material.dart';
 
 import '../data/profile_repository.dart';
+import '../data/activity_repository.dart';
 import '../state/activity_store.dart';
 import 'activity_detail_page.dart';
 import 'activity_form_page.dart';
 import 'profile_page.dart';
 
 class ActivityListPage extends StatefulWidget {
-  const ActivityListPage({super.key, this.onSignOut, this.profileRepository});
+  const ActivityListPage({
+    super.key,
+    this.onSignOut,
+    this.profileRepository,
+    this.activityRepository,
+  });
+  final ActivityRepository? activityRepository;
 
   final Future<void> Function()? onSignOut;
   final ProfileRepository? profileRepository;
@@ -17,7 +24,29 @@ class ActivityListPage extends StatefulWidget {
 }
 
 class _ActivityListPageState extends State<ActivityListPage> {
-  final _store = ActivityStore();
+  late final _store = ActivityStore(widget.activityRepository);
+  bool _busy = false;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.activityRepository != null) _run(_store.load);
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy || _isSigningOut) return;
+    setState(() => _busy = true);
+    try {
+      await action();
+      _failed = false;
+    } catch (_) {
+      _failed = true;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   bool _isSigningOut = false;
 
   @override
@@ -54,17 +83,21 @@ class _ActivityListPageState extends State<ActivityListPage> {
     if (!mounted || result == null) return;
 
     if (activity == null) {
-      _store.add(
-        title: result.title,
-        category: result.category,
-        note: result.note,
+      await _run(
+        () => _store.add(
+          title: result.title,
+          category: result.category,
+          note: result.note,
+        ),
       );
     } else {
-      _store.update(
-        activity.id,
-        title: result.title,
-        category: result.category,
-        note: result.note,
+      await _run(
+        () => _store.update(
+          activity.id,
+          title: result.title,
+          category: result.category,
+          note: result.note,
+        ),
       );
     }
   }
@@ -88,7 +121,7 @@ class _ActivityListPageState extends State<ActivityListPage> {
             ),
           if (widget.onSignOut != null)
             TextButton.icon(
-              onPressed: _isSigningOut ? null : _signOut,
+              onPressed: _isSigningOut || _busy ? null : _signOut,
               icon: const Icon(Icons.logout),
               label: Text(_isSigningOut ? 'กำลังออกจากระบบ…' : 'ออกจากระบบ'),
             ),
@@ -97,6 +130,17 @@ class _ActivityListPageState extends State<ActivityListPage> {
       body: ListenableBuilder(
         listenable: _store,
         builder: (context, _) {
+          if (_busy || _isSigningOut) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (_failed) {
+            return Center(
+              child: TextButton(
+                onPressed: () => _run(_store.load),
+                child: const Text('ดำเนินการไม่สำเร็จ แตะเพื่อโหลดรายการใหม่'),
+              ),
+            );
+          }
           final activities = _store.activities;
           if (activities.isEmpty) {
             return const Center(child: Text('ยังไม่มีกิจกรรม'));
@@ -134,7 +178,7 @@ class _ActivityListPageState extends State<ActivityListPage> {
                     ),
                     IconButton(
                       tooltip: 'ลบกิจกรรม',
-                      onPressed: () => _store.remove(activity.id),
+                      onPressed: () => _run(() => _store.remove(activity.id)),
                       icon: const Icon(Icons.delete_outline),
                     ),
                   ],
@@ -145,7 +189,7 @@ class _ActivityListPageState extends State<ActivityListPage> {
         },
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openActivityForm,
+        onPressed: _busy || _isSigningOut || _failed ? null : _openActivityForm,
         icon: const Icon(Icons.add),
         label: const Text('เพิ่มกิจกรรม'),
       ),
